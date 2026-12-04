@@ -1,13 +1,22 @@
 package routes
 
 import (
+	"net/http"
+
 	"buddhadeb/goapi/internal/handlers"
 
 	"github.com/go-chi/chi/v5"
 )
 
-func RegisterUserRoutes(r chi.Router, userHandler *handlers.UserHandler) {
-	r.Post("/users", userHandler.Create)
-	r.Get("/users", userHandler.GetAll)
-	r.Get("/users/{id}", userHandler.GetByID)
+func RegisterAuthRoutes(
+	r chi.Router,
+	userHandler *handlers.UserHandler,
+	authHandler *handlers.AuthHandler,
+	requireAuth func(http.Handler) http.Handler,
+) {
+	r.Post("/auth/login", authHandler.Login)
+	r.Post("/auth/register", userHandler.Register)
+	r.Post("/auth/refresh", authHandler.Refresh)
+	r.Post("/auth/logout", authHandler.Logout)
+	r.With(requireAuth).Get("/auth/me", authHandler.Me)
 }

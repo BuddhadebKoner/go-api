@@ -1,11 +1,14 @@
 package repository
 
 import (
-	"fmt"
+	"errors"
 
 	"buddhadeb/goapi/internal/models"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
+
+var ErrEmailAlreadyExists = errors.New("email already exists")
 
 type UserRepository struct {
 	db *gorm.DB
@@ -15,30 +18,7 @@ func NewUserRepository(db *gorm.DB) *UserRepository {
 	return &UserRepository{db: db}
 }
 
-// create user
-func (r *UserRepository) Create(user *models.User) (*models.User, error) {
-	result := r.db.Create(user)
-	return user, result.Error
-}
-
-// get all users
-func (r *UserRepository) FindAll() ([]models.User, error) {
-	users := make([]models.User, 0)
-	result := r.db.Find(&users)
-	return users, result.Error
-}
-
-// get user by id
-func (r *UserRepository) FindByID(id uint) (*models.User, error) {
-	var user models.User
-	result := r.db.First(&user, id)
-	if result.Error != nil {
-		return nil, result.Error
-	}
-	return &user, nil
-}
-
-// FindByEmail 
+// FindByEmail loads a user for the authentication flow.
 func (r *UserRepository) FindByEmail(email string) (*models.User, error) {
 	var user models.User
 	result := r.db.Where("email = ?", email).First(&user)
@@ -48,11 +28,28 @@ func (r *UserRepository) FindByEmail(email string) (*models.User, error) {
 	return &user, nil
 }
 
-func repository(db *gorm.DB) {
-	userRepo := NewUserRepository(db)
-	user, err := userRepo.Create(&models.User{Name: "test", Email: "a@a.com"})
-	fmt.Println(user, err)
-
-	users, _ := userRepo.FindAll()
-	fmt.Println("count:", len(users))
+func (r *UserRepository) FindByID(id uint) (*models.User, error) {
+	var user models.User
+	result := r.db.First(&user, id)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	return &user, nil
 }
+
+// Create persists a user, returning ErrEmailAlreadyExists if the email is taken.
+func (r *UserRepository) Create(user *models.User) error {
+	result := r.db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "email"}},
+		DoNothing: true,
+	}).Create(user)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrEmailAlreadyExists
+	}
+	return nil
+}
+
+// login

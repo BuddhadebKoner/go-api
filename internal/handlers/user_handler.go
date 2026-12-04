@@ -3,106 +3,112 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
-	"strconv"
+	"net/mail"
 	"strings"
+	"time"
 
 	"buddhadeb/goapi/internal/models"
 	"buddhadeb/goapi/internal/repository"
 	"buddhadeb/goapi/pkg/utils"
 
-	"github.com/go-chi/chi/v5"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
-type UserHandler struct {
-	userRepo *repository.UserRepository
+type userRepository interface {
+	Create(user *models.User) error
+	FindByEmail(email string) (*models.User, error)
 }
 
-func NewUserHandler(userRepo *repository.UserRepository) *UserHandler {
+type UserHandler struct {
+	userRepo userRepository
+}
+
+func NewUserHandler(userRepo userRepository) *UserHandler {
 	return &UserHandler{userRepo: userRepo}
 }
 
-// get all users
-func (h *UserHandler) GetAll(w http.ResponseWriter, r *http.Request) {
-	users, err := h.userRepo.FindAll()
-	if err != nil {
-		log.Printf("failed to get users: %v", err)
-		writeErrorResponse(w, http.StatusInternalServerError, "failed to get users")
-		return
-	}
-
-	writeResponse(w, http.StatusOK, "success", "users retrieved successfully", users)
-}
-
-// get user by id
-func (h *UserHandler) GetByID(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseUint(chi.URLParam(r, "id"), 10, strconv.IntSize)
-	if err != nil {
-		writeErrorResponse(w, http.StatusBadRequest, "invalid user id")
-		return
-	}
-
-	user, err := h.userRepo.FindByID(uint(id))
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		writeErrorResponse(w, http.StatusNotFound, "user not found")
-		return
-	}
-	if err != nil {
-		log.Printf("failed to get user: %v", err)
-		writeErrorResponse(w, http.StatusInternalServerError, "failed to get user")
-		return
-	}
-
-	writeResponse(w, http.StatusOK, "success", "user retrieved successfully", user)
-}
-
-// create user
-func (h *UserHandler) Create(w http.ResponseWriter, r *http.Request) {
-	var input struct {
+// /auth/register
+func (h *UserHandler) Register(w http.ResponseWriter, r *http.Request) {
+	var request struct {
 		Name     string `json:"name"`
 		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
-
-	hashed, _ := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
-	fmt.Println(string(hashed)) // see the hash
-
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		writeErrorResponse(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
-	input.Name = strings.TrimSpace(input.Name)
-	input.Email = strings.TrimSpace(input.Email)
-	if input.Name == "" || input.Email == "" {
-		writeErrorResponse(w, http.StatusBadRequest, "name and email are required")
+	request.Name = strings.TrimSpace(request.Name)
+	request.Email = strings.TrimSpace(request.Email)
+	if request.Name == "" || request.Email == "" || request.Password == "" {
+		writeErrorResponse(w, http.StatusBadRequest, "name, email, and password are required")
 		return
 	}
 
-	// check allredy exists user or not
-	_, err := h.userRepo.FindByEmail(input.Email)
-	if err == nil {
-		writeErrorResponse(w, http.StatusConflict, "user already exists")
+	address, err := mail.ParseAddress(request.Email)
+	if err != nil || address.Address != request.Email {
+		writeErrorResponse(w, http.StatusBadRequest, "invalid email address")
 		return
 	}
 
-	user, err := h.userRepo.Create(&models.User{Name: input.Name, Email: input.Email, Password: string(hashed)})
+	_, err = h.userRepo.FindByEmail(request.Email)
+	switch {
+	case err == nil:
+		writeErrorResponse(w, http.StatusConflict, "email already exists")
+		return
+	case errors.Is(err, gorm.ErrRecordNotFound):
+	case err != nil:
+		log.Printf("failed to check registered email: %v", err)
+		writeErrorResponse(w, http.StatusInternalServerError, "failed to register user")
+		return
+	}
+
+	// hash the password
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(request.Password), bcrypt.DefaultCost)
+	if errors.Is(err, bcrypt.ErrPasswordTooLong) {
+		writeErrorResponse(w, http.StatusBadRequest, "password must not exceed 72 bytes")
+		return
+	}
 	if err != nil {
-		log.Printf("failed to create user: %v", err)
-		writeErrorResponse(w, http.StatusInternalServerError, "failed to create user")
+		log.Printf("failed to hash registration password: %v", err)
+		writeErrorResponse(w, http.StatusInternalServerError, "failed to register user")
+		return
+	}
+	// create the user
+	user := &models.User{
+		Name:     request.Name,
+		Email:    request.Email,
+		Password: string(hashedPassword),
+	}
+	if err := h.userRepo.Create(user); err != nil {
+		if errors.Is(err, repository.ErrEmailAlreadyExists) {
+			writeErrorResponse(w, http.StatusConflict, "email already exists")
+			return
+		}
+		log.Printf("failed to create registered user: %v", err)
+		writeErrorResponse(w, http.StatusInternalServerError, "failed to register user")
 		return
 	}
 
-	writeResponse(w, http.StatusCreated, "success", "user created successfully", user)
-}
+	// return the created user without the password
 
-func writeResponse(w http.ResponseWriter, statusCode int, status, msg string, data any) {
-	if err := utils.WriteResponse(w, statusCode, status, msg, data); err != nil {
-		log.Printf("failed to write API response: %v", err)
+	responseUser := struct {
+		ID        uint      `json:"id"`
+		Name      string    `json:"name"`
+		Email     string    `json:"email"`
+		CreatedAt time.Time `json:"created_at"`
+	}{
+		ID:        user.ID,
+		Name:      user.Name,
+		Email:     user.Email,
+		CreatedAt: user.CreatedAt,
+	}
+	if err := utils.WriteResponse(w, http.StatusCreated, "success", "user registered successfully", responseUser); err != nil {
+		log.Printf("failed to write registration response: %v", err)
 	}
 }
 

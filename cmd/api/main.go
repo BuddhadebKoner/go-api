@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"os"
 
+	"buddhadeb/goapi/internal/config"
 	"buddhadeb/goapi/internal/handlers"
+	"buddhadeb/goapi/internal/middleware"
 	"buddhadeb/goapi/internal/models"
 	"buddhadeb/goapi/internal/repository"
 	"buddhadeb/goapi/internal/routes"
@@ -23,7 +25,7 @@ import (
 
 // func healthHandler(w http.ResponseWriter, r *http.Request) {
 // 	w.Header().Set("Content-Type", "application/json")
-// 	w.Write([]byte((`{"status": "ok"}`)))
+// 	w.Write([]byte(`{"status":"ok"}`))
 // }
 
 func main() {
@@ -38,6 +40,10 @@ func main() {
 
 	if err := godotenv.Load("../../.env"); err != nil {
 		log.Fatal("Error loading .env: ", err)
+	}
+	authConfig, err := config.LoadAuthConfig()
+	if err != nil {
+		log.Fatal("Authentication configuration failed: ", err)
 	}
 
 	port := os.Getenv("PORT")
@@ -58,6 +64,7 @@ func main() {
 	// after db connection:
 	if err := db.AutoMigrate(
 		&models.User{},
+		&models.UserSession{},
 		&models.SalaryCycle{},
 		&models.Account{},
 		&models.Category{},
@@ -72,24 +79,24 @@ func main() {
 	} else {
 		fmt.Println("✅ Table migrated")
 	}
-	// create a users
-	// newUser := models.User{Name: "Buddhadeb", Email: "buddhadebkoner@gmail.com"}
+	// create a user
+	// newUser := models.User{Name: "Example", Email: "example@example.test"}
 	// result := db.Create(&newUser)
 	// fmt.Println("✅ User created:", result.RowsAffected, "row(s) affected")
 
-	// fetch user
+	// fetch users
 	// var users []models.User
 	// db.Find(&users)
 	// fmt.Println("All users:", users)
 
 	// get user by id
-	// var U models.User
-	// db.First(&U, 2) // find user with integer primary key
-	// fmt.Println("User with ID 2:", U)
+	// var user models.User
+	// db.First(&user, 2) // find user with integer primary key
+	// fmt.Println("User with ID 2:", user)
 
 	// router
-
 	r := chi.NewRouter()
+	r.Use(middleware.CORS(authConfig.CORSAllowedOrigins))
 
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("Hello from Chi!"))
@@ -100,15 +107,14 @@ func main() {
 	})
 
 	userRepo := repository.NewUserRepository(db)
+	sessionRepo := repository.NewSessionRepository(db)
 	userHandler := handlers.NewUserHandler(userRepo)
-	routes.RegisterUserRoutes(r, userHandler)
+	authHandler := handlers.NewAuthHandler(userRepo, sessionRepo, authConfig)
+	requireAuth := middleware.Auth(authConfig.JWTSecret, sessionRepo)
 
-	// r.Get("/users/{id}", func(w http.ResponseWriter, r *http.Request) {
-	// 	id := chi.URLParam(r, "id")
-	// 	w.Write([]byte("user id is: " + id))
-	// })
+	// user auth routes /auth
+	routes.RegisterAuthRoutes(r, userHandler, authHandler, requireAuth)
 
 	// fmt.Println("running on :8080")
 	log.Fatal(http.ListenAndServe(":8080", r))
-
 }

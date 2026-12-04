@@ -8,7 +8,7 @@ A learning project for building a REST API in Go with Chi, PostgreSQL, and GORM.
 
 - Go HTTP server using [Chi](https://github.com/go-chi/chi)
 - PostgreSQL connection using GORM's PostgreSQL driver
-- GORM auto-migration for the `User` model
+- GORM auto-migration for the ten models in `internal/models`
 - User repository methods for create, list, find by ID, and find by email
 - HTTP endpoints to create a user, list users, and get one user by ID
 - A shared JSON response helper with unit tests
@@ -25,8 +25,7 @@ The current API does **not** yet have update/delete endpoints, authentication, o
 ├── internal/
 │   ├── handlers/
 │   │   └── user_handler.go         # HTTP request/response handling
-│   ├── models/
-│   │   └── user.go                 # GORM User model
+│   ├── models/                     # GORM persistence models
 │   ├── repository/
 │   │   └── user_repo.go            # Database operations
 │   └── routes/
@@ -82,7 +81,7 @@ DB_URL=host=localhost user=goapi_user password=replace-with-a-local-password dbn
 
 Replace the sample password with your own local development password. Keep `.env` out of source control and never use real or production credentials in this learning project. GORM's PostgreSQL driver accepts PostgreSQL DSNs; see the [GORM PostgreSQL connection documentation](https://gorm.io/docs/connecting_to_the_database.html#PostgreSQL).
 
-On startup, the application calls `AutoMigrate` for `models.User`. GORM creates or updates the `users` table to match the model; it does not delete columns. The embedded `gorm.Model` adds `ID`, `CreatedAt`, `UpdatedAt`, and `DeletedAt`. The model also has `Name`, `Email`, and `Password`.
+On startup, the application calls `AutoMigrate` for all ten models in `internal/models`. GORM creates or updates the corresponding tables to match the models; it does not delete columns. Each model embeds `gorm.Model`, which adds `ID`, `CreatedAt`, `UpdatedAt`, and `DeletedAt`. See the [data model analysis](../docs/data-model-analysis.md) for all table fields, relationships, and current persistence notes.
 
 ## Start the API
 
@@ -93,7 +92,7 @@ Set-Location .\cmd\api
 go run .
 ```
 
-The API connects to PostgreSQL, runs the user model migration, and listens on port `8080`. Although `PORT` is loaded and printed, the current server code still binds to `:8080` directly; changing `PORT` does not change the listening port yet.
+The API connects to PostgreSQL, runs migrations for the ten models, and listens on port `8080`. Although `PORT` is loaded and printed, the current server code still binds to `:8080` directly; changing `PORT` does not change the listening port yet.
 
 To stop the server, press `Ctrl+C`.
 

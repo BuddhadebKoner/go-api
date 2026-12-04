@@ -49,17 +49,29 @@ func main() {
 	// db connection
 	dsn := os.Getenv("DB_URL")
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
-
 	if err != nil {
-		log.Fatal("DB connection failed:", err)
+		log.Fatal("❌ DB connection failed:", err)
 	}
 	fmt.Println("✅ DB connected:", db)
 
 	// automigrate
 	// after db connection:
-	db.AutoMigrate(&models.User{})
-	fmt.Println("✅ Table migrated")
-
+	if err := db.AutoMigrate(
+		&models.User{},
+		&models.SalaryCycle{},
+		&models.Account{},
+		&models.Category{},
+		&models.Transaction{},
+		&models.BudgetAllocation{},
+		&models.FinancialGoal{},
+		&models.GoalContribution{},
+		&models.UserSetting{},
+		&models.CycleSummary{},
+	); err != nil {
+		log.Fatal("❌ Table migration failed:", err)
+	} else {
+		fmt.Println("✅ Table migrated")
+	}
 	// create a users
 	// newUser := models.User{Name: "Buddhadeb", Email: "buddhadebkoner@gmail.com"}
 	// result := db.Create(&newUser)
